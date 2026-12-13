@@ -32,6 +32,11 @@
     if (!url) { var cv = document.createElement('canvas'); cv.width = cv.height = 24; var g = cv.getContext('2d'); g.fillStyle = fcol(U[unitId] && U[unitId].factionId); g.fillRect(4, 4, 16, 16); url = cv.toDataURL(); }
     thumbCache[k] = url; return url;
   }
+  function lab(l, s) { return '<span class="ll">' + l + '</span><span class="ls">' + s + '</span>'; }
+  var COMPACT_MQ = '(max-width:768px), (max-height:500px) and (max-width:950px)';
+  function isCompact() { try { return !!(root.matchMedia && root.matchMedia(COMPACT_MQ).matches); } catch (e) { return false; } }
+  function openSheet() { if (!isCompact()) return; var el = document.getElementById('insp'); if (el) el.classList.add('open'); }
+  function closeSheet() { var el = document.getElementById('insp'); if (el) el.classList.remove('open'); }
   function factionIcon(fid) { try { if (NL.Sprites && NL.Sprites.getFactionIconSvg) return NL.Sprites.getFactionIconSvg(fid) || ''; } catch (e) {} return ''; }
 
   /* ---------------- content packs ---------------- */
@@ -143,18 +148,20 @@
 
   /* ---------------- top bar ---------------- */
   function renderTop() {
-    var h = '<div class="logo">NEON <b>LEGIONS</b></div>';
-    if (run && screen !== 'title') {
+    var h = '<div class="logo">NEON <b>LEGIONS</b></div>', inRun = run && screen !== 'title';
+    if (inRun) {
       var w = waveDef(run.wave);
-      h += '<div class="stat"><em>' + (run.wave > 15 ? 'ENDLESS' : 'ACT ' + actOf(run.wave)) + '</em>WAVE ' + run.wave + (run.wave <= 15 ? '/15' : '') + '</div>';
+      h += '<div class="tb-stats"><div class="stat' + (w && w.isBoss ? ' bossw' : '') + '"><em>' + (run.wave > 15 ? 'ENDLESS' : lab('ACT ' + actOf(run.wave), 'WAVE')) + '</em>' + lab('WAVE ', '') + run.wave + (run.wave <= 15 ? '/15' : '') + '</div>';
       h += '<div class="stat gold" id="goldStat"><em>GOLD</em>$' + run.gold + '</div>';
       h += '<div class="stat"><em>ARMY</em>' + run.army.length + '/' + armyCap() + '</div>';
-      h += '<div class="stat"><em>BANNERS</em>' + run.banners.length + '/5</div>';
-      if (w && w.isBoss) h += '<div class="stat" style="color:var(--red);border-color:#5a1a2a">BOSS</div>';
+      h += '<div class="stat"><em>' + lab('BANNERS', 'BNR') + '</em>' + run.banners.length + '/5</div>';
+      if (w && w.isBoss) h += '<div class="stat d-only" style="color:var(--red);border-color:#5a1a2a">BOSS</div>';
+      h += '</div>';
     }
-    h += '<div class="spacer"></div><div class="stat"><em>WAR TOKENS</em>' + meta.warTokens + '</div>';
-    h += '<button class="btn sm' + (meta.muted ? '' : ' on') + '" data-act="mute">' + (meta.muted ? 'MUTED' : 'SOUND ON') + '</button>';
-    if (run && screen !== 'title') h += '<button class="btn sm" data-act="abandon">QUIT RUN</button>';
+    h += '<div class="spacer"></div><div class="tb-acts"><div class="stat d-only"><em>WAR TOKENS</em>' + meta.warTokens + '</div>';
+    h += '<button class="btn sm' + (meta.muted ? '' : ' on') + '" data-act="mute" aria-label="Toggle sound">' + (meta.muted ? lab('MUTED', '♪ OFF') : lab('SOUND ON', '♪ ON')) + '</button>';
+    if (inRun) h += '<button class="btn sm" data-act="abandon" aria-label="Quit run">' + lab('QUIT RUN', '✕ QUIT') + '</button>';
+    h += '</div>';
     $top.innerHTML = h;
   }
 
@@ -173,7 +180,7 @@
       if (!un) h += '<div class="lock">🔒 ' + esc(w.unlockText || '') + '</div>' + (cost ? '<button class="btn sm gold" data-act="unlock" data-id="' + w.id + '"' + (meta.warTokens >= cost ? '' : ' disabled') + '>UNLOCK · ' + cost + ' TOKENS</button>' : '');
       h += '</div>';
     });
-    h += '</div><button class="btn pri" style="font-size:16px;padding:12px 40px" data-act="start"' + (isUnlocked(WB[selWarband]) ? '' : ' disabled') + '>▶ MUSTER WARBAND</button>';
+    h += '</div><div class="cta-bar"><button class="btn pri" style="font-size:16px;padding:12px 40px" data-act="start"' + (isUnlocked(WB[selWarband]) ? '' : ' disabled') + '>▶ MUSTER WARBAND</button></div>';
     h += '<div class="disc">Deploy · Auto-Battle · MVP Recap · War Camp. Beat Wave 15 to unlock Endless Mode. Act bosses &amp; run wins earn War Tokens.</div></div>';
     $s.innerHTML = h;
   }
@@ -188,22 +195,24 @@
   function slotOf(c, r) { return run.army.find(function (a) { return a.col === c && a.row === r; }); }
   function renderDeploy() {
     var w = waveDef(run.wave), tid = w.terrainId || 'open_plains', t = T[tid] || { name: tid, desc: '' };
-    var h = '<div class="scr"><div class="col dep-left"><div class="panel col" style="flex:1"><div class="ptitle">Your Regiments · drag or click</div><div class="roster">';
+    var selA = sel ? run.army.find(function (x) { return x.uid === sel; }) : null; if (!selA) sel = null;
+    var h = '<div class="scr dep"><div class="col dep-left"><div class="panel col roster-panel"><div class="ptitle">Your Regiments · ' + lab('drag or click', 'tap to select') + '</div><div class="roster">';
     run.army.forEach(function (a) { h += unitCard(a); });
     if (!run.army.length) h += '<div class="meta">No regiments — visit the War Camp.</div>';
-    h += '</div><div style="display:flex;gap:6px"><button class="btn sm" data-act="autodeploy">AUTO-DEPLOY</button><button class="btn sm" data-act="cleargrid">CLEAR</button></div></div>';
+    h += '</div></div>';
     h += '<div class="panel insp" id="insp">' + inspector(inspectId) + '</div></div>';
     h += '<div class="col dep-mid"><div class="terrain"><span class="tn">◆ ' + esc(t.name) + '</span><span class="tt">' + esc(copy('terrainTips', tid) || t.desc) + '</span></div>';
     if (w.isBoss) h += '<div class="boss"><b>⚠ BOSS WAVE — ' + esc(w.bossName || 'Warlord') + '</b><br>' + esc(copy('bossIntros', w.waveNo) || '') + (w.bossModDesc ? '<br><i>' + esc(w.bossModDesc) + '</i>' : '') + '</div>';
-    h += '<div class="grid-wrap"><div><div class="ptitle" style="text-align:center;color:var(--cyan)">YOUR DEPLOYMENT</div><div class="dgrid">';
+    h += '<div class="hint' + (selA ? ' on' : '') + '">' + (selA ? '<span><b>' + esc((U[selA.unitId] || {}).name) + '</b> ' + lab('selected — click any glowing cell to place or swap', '→ tap a glowing cell') + '</span><span class="hint-btns"><button class="btn sm" data-act="info">ⓘ INFO</button><button class="btn sm" data-act="desel">CANCEL</button></span>' : '<span>' + lab('Click or drag a unit, then click any cell to place or swap', 'Tap a unit, then tap any blue cell to place or swap') + '</span>') + '</div>';
+    h += '<div class="grid-wrap"><div class="gw-player"><div class="ptitle" style="text-align:center;color:var(--cyan)">YOUR DEPLOYMENT</div><div class="dgrid">';
     var order = [2, 1, 0], labels = ['BACKLINE', 'MIDLINE', 'FRONTLINE'];
     labels.forEach(function (l) { h += '<div class="hd">' + l + '</div>'; });
     for (var r = 0; r < 4; r++) for (var i = 0; i < 3; i++) {
       var c = order[i], a = slotOf(c, r), flank = r === 0 || r === 3;
-      if (a) { var u = U[a.unitId]; h += '<div class="cell filled' + (a.veteran ? ' vet' : '') + (sel === a.uid ? ' over' : '') + '" data-act="cell" data-c="' + c + '" data-r="' + r + '" draggable="true" data-uid="' + a.uid + '"><img src="' + thumb(a.unitId, 'player', a.veteran) + '" alt=""><span class="lbl" style="color:' + fcol(u.factionId) + '">' + esc(u.name) + '</span></div>'; }
-      else h += '<div class="cell' + (flank ? ' flank' : '') + '" data-act="cell" data-c="' + c + '" data-r="' + r + '"><span style="color:#3d4870">' + (flank ? 'FLANK' : '+') + '</span></div>';
+      if (a) { var u = U[a.unitId]; h += '<div class="cell filled' + (a.veteran ? ' vet' : '') + (sel ? (sel === a.uid ? ' picked' : ' drop') : '') + '" data-act="cell" data-c="' + c + '" data-r="' + r + '" draggable="true" data-uid="' + a.uid + '"><img src="' + thumb(a.unitId, 'player', a.veteran) + '" alt=""><span class="lbl" style="color:' + fcol(u.factionId) + '">' + esc(u.name) + '</span></div>'; }
+      else h += '<div class="cell' + (flank ? ' flank' : '') + (sel ? ' drop' : '') + '" data-act="cell" data-c="' + c + '" data-r="' + r + '"><span style="color:#3d4870">' + (flank ? 'FLANK' : '+') + '</span></div>';
     }
-    h += '</div></div><div><div class="ptitle" style="text-align:center;color:var(--red)">ENEMY FORMATION</div><div class="dgrid">';
+    h += '</div></div><div class="gw-enemy"><div class="ptitle" style="text-align:center;color:var(--red)">ENEMY FORMATION</div><div class="dgrid">';
     ['FRONTLINE', 'MIDLINE', 'BACKLINE'].forEach(function (l) { h += '<div class="hd">' + l + '</div>'; });
     var emap = {}; (w.enemyArmy || []).forEach(function (e) { var k = e.col + ',' + e.row; (emap[k] = emap[k] || []).push(e); });
     for (r = 0; r < 4; r++) for (c = 0; c < 3; c++) {
@@ -211,7 +220,7 @@
       if (es) { var eu = U[es[0].unitId] || { name: es[0].unitId }; h += '<div class="cell enemy filled" data-act="einspect" data-id="' + es[0].unitId + '"><img src="' + thumb(es[0].unitId, 'enemy', es[0].veteran) + '" alt=""><span class="lbl" style="color:' + fcol(eu.factionId) + '">' + esc(eu.name) + (es.length > 1 ? ' ×' + es.length : '') + (es[0].veteran ? ' ★' : '') + '</span></div>'; }
       else h += '<div class="cell enemy"></div>';
     }
-    h += '</div></div></div><button class="btn pri" style="font-size:16px;padding:11px 46px" data-act="fight"' + (run.army.some(function (a) { return a.col != null; }) ? '' : ' disabled') + '>⚔ BEGIN BATTLE</button></div>';
+    h += '</div></div></div><div class="dep-actions"><button class="btn" data-act="autodeploy">AUTO-DEPLOY</button><button class="btn" data-act="cleargrid">CLEAR</button><button class="btn pri fight" data-act="fight"' + (run.army.some(function (a) { return a.col != null; }) ? '' : ' disabled') + '>⚔ BEGIN BATTLE</button></div></div>';
     h += '<div class="col dep-right"><div class="panel col" style="flex:1;overflow:auto"><div class="ptitle">Active War Banners</div><div class="chips" style="flex-direction:column;align-items:stretch">';
     if (!run.banners.length) h += '<div class="meta" style="color:var(--dim);font-size:12px">None yet — buy them in the War Camp.</div>';
     run.banners.forEach(function (id) { h += '<div class="chip b" style="white-space:normal;padding:6px"><b>⚑ ' + esc(B[id].name) + '</b><br><span style="color:var(--dim)">' + esc(B[id].desc) + '</span></div>'; });
@@ -232,7 +241,7 @@
   function inspector(id) {
     var u = U[id]; if (!u) return '<div class="ptitle">Inspector</div><div style="color:var(--dim)">Select a unit.</div>';
     var n = NL.Sim ? NL.Sim.normUnit(u, false) : {};
-    return '<div class="ptitle">Inspector</div><h3 style="color:' + fcol(u.factionId) + '">' + esc(u.name) + '</h3><div class="meta" style="font-family:var(--mono);font-size:11px;color:var(--dim)">' + esc((F[u.factionId] || {}).name || u.factionId) + ' · <span class="r ' + u.rarity + '">' + esc(u.rarity) + '</span> · ' + esc(u.role) + ' · $' + priceOf(u.id) + '</div>' +
+    return '<button class="btn sm sheet-x" data-act="closeinsp" aria-label="Close inspector">✕</button><div class="ptitle">Inspector</div><h3 style="color:' + fcol(u.factionId) + '">' + esc(u.name) + '</h3><div class="meta" style="font-family:var(--mono);font-size:11px;color:var(--dim)">' + esc((F[u.factionId] || {}).name || u.factionId) + ' · <span class="r ' + u.rarity + '">' + esc(u.rarity) + '</span> · ' + esc(u.role) + ' · $' + priceOf(u.id) + '</div>' +
       '<div class="sgrid"><div>' + u.squadSize + '<small>SQUAD</small></div><div>' + u.hp + '<small>HP</small></div><div>' + u.dmg + '<small>DMG</small></div><div>' + u.mass + '<small>MASS</small></div><div>' + u.speed + '<small>SPEED</small></div><div>' + u.range + '<small>RANGE</small></div><div>' + u.attackCd + 's<small>ATK CD</small></div><div>' + (n.moraleImmune || u.factionId === 'undead' ? '∞' : u.morale) + '<small>MORALE</small></div></div>' +
       '<div class="trait"><b>' + esc(u.traitName) + ':</b> ' + esc(u.traitDesc) + '</div><div class="blurb">' + esc(copy('unitBlurbs', u.id)) + '</div>';
   }
@@ -252,15 +261,15 @@
     if (!pa.length) { toast('Deploy at least one regiment'); return; }
     stopBattle(); screen = 'battle'; renderTop();
     run.goldAtStart = run.gold; run.liveGold = 0;
-    var h = '<div class="scr bat"><div class="bbar"><div class="stat"><em>WAVE ' + run.wave + '</em>' + esc((T[w.terrainId] || {}).name || w.terrainId) + (w.isBoss ? ' · <span style="color:var(--red)">' + esc(w.bossName || 'BOSS') + '</span>' : '') + '</div>' +
-      '<button class="btn sm" data-act="speed" data-v="1">1x</button><button class="btn sm" data-act="speed" data-v="2">2x</button><button class="btn sm" data-act="speed" data-v="4">4x</button>' +
+    var h = '<div class="scr bat"><div class="bbar"><div class="stat bb-info"><em>WAVE ' + run.wave + '</em>' + esc((T[w.terrainId] || {}).name || w.terrainId) + (w.isBoss ? ' · <span style="color:var(--red)">' + esc(w.bossName || 'BOSS') + '</span>' : '') + '</div>' +
+      '<div class="bb-ctl"><div class="seg"><button class="btn sm" data-act="speed" data-v="1">1x</button><button class="btn sm" data-act="speed" data-v="2">2x</button><button class="btn sm" data-act="speed" data-v="4">4x</button></div>' +
       '<button class="btn sm" data-act="pause" id="pauseBtn">PAUSE</button><button class="btn sm' + (run.autoAdvance ? ' on' : '') + '" data-act="auto" id="autoBtn">AUTO-ADVANCE ' + (run.autoAdvance ? 'ON' : 'OFF') + '</button>' +
-      '<button class="btn sm' + (meta.muted ? '' : ' on') + '" data-act="mute">' + (meta.muted ? 'MUTED' : 'SOUND') + '</button>' +
+      '<button class="btn sm d-only' + (meta.muted ? '' : ' on') + '" data-act="mute">' + (meta.muted ? 'MUTED' : 'SOUND') + '</button></div>' +
       '<div class="spacer"></div><div class="counter" id="counter"></div>' + (has('war_profiteer') ? '<div class="stat gold ticker" id="ticker">PROFITEER +$0</div>' : '') + '</div>' +
       '<div class="canvas-wrap" id="cwrap"><canvas id="bcv"></canvas></div><div class="bstrip" id="bstrip">';
     run.banners.forEach(function (id) { h += '<span class="bchip" id="bc_' + id + '" title="' + esc(B[id].desc) + '">⚑ ' + esc(B[id].name) + '</span>'; });
     if (!run.banners.length) h += '<span class="chip" style="color:var(--dim)">No War Banners equipped</span>';
-    h += '</div></div>';
+    h += '</div><div class="rot-hint">↻ Rotate your phone for a bigger battlefield</div></div>';
     $s.innerHTML = h;
     markSpeed();
     var frameN = 0;
@@ -308,7 +317,7 @@
     var regs = res.regiments.filter(function (r) { return r.startCount > 0; });
     var maxD = Math.max(1, Math.max.apply(null, regs.map(function (r) { return r.damageDealt; }))), maxK = Math.max(1, Math.max.apply(null, regs.map(function (r) { return r.kills; })));
     var mvp = regs.slice().sort(function (a, b) { return b.damageDealt - a.damageDealt; })[0];
-    var h = '<div class="scr recap"><div class="panel col" style="gap:12px"><div style="display:flex;align-items:center;gap:12px"><h2 style="font-family:var(--mono);letter-spacing:4px;color:' + (res.victory ? 'var(--green)' : 'var(--red)') + '">' + (res.victory ? 'VICTORY' : 'DEFEAT') + ' · WAVE ' + run.wave + '</h2><div class="spacer"></div><div class="stat"><em>TIME</em>' + res.duration.toFixed(1) + 's' + (res.timeout ? ' (timeout)' : '') + '</div><div class="stat"><em>ENEMIES SLAIN</em>' + res.enemyKills + '</div></div>';
+    var h = '<div class="scr recap"><div class="panel col" style="gap:12px"><div class="rc-head"><h2 style="font-family:var(--mono);letter-spacing:4px;color:' + (res.victory ? 'var(--green)' : 'var(--red)') + '">' + (res.victory ? 'VICTORY' : 'DEFEAT') + ' · WAVE ' + run.wave + '</h2><div class="spacer"></div><div class="stat"><em>TIME</em>' + res.duration.toFixed(1) + 's' + (res.timeout ? ' (timeout)' : '') + '</div><div class="stat"><em>ENEMIES SLAIN</em>' + res.enemyKills + '</div></div>';
     h += '<div class="quip">“' + esc(NL.Copy && NL.Copy.randomMvpLine ? NL.Copy.randomMvpLine(res.victory) : '') + '”</div>';
     h += '<div class="ptitle">MVP Recap — Damage Dealt · Kills</div><div class="bars">';
     regs.forEach(function (r) {
@@ -319,13 +328,13 @@
     });
     h += '</div>';
     if (inc) {
-      h += '<div style="display:flex;gap:24px;align-items:flex-end;flex-wrap:wrap"><div><div class="ptitle">War Chest</div><div class="ledger"><span>Base Wave Bounty</span><span>+$' + inc.base + '</span><span>Surviving Regiments (' + res.survivingRegiments + ')</span><span>+$' + inc.surv + '</span><span>Interest ($' + run.goldAtStart + ' saved, cap $' + interestCap() + ')</span><span>+$' + inc.interest + '</span><span>War Profiteer</span><span>+$' + inc.profiteer + '</span><span class="tot">TOTAL</span><span class="tot">+$' + inc.total + '</span></div>' + (inc.tokens ? '<div class="chip b" style="margin-top:6px">BOSS DEFEATED · +' + inc.tokens + ' WAR TOKENS</div>' : '') + '</div><div class="spacer"></div>';
+      h += '<div class="rc-acts"><div class="rc-chest"><div class="ptitle">War Chest</div><div class="ledger"><span>Base Wave Bounty</span><span>+$' + inc.base + '</span><span>Surviving Regiments (' + res.survivingRegiments + ')</span><span>+$' + inc.surv + '</span><span>Interest ($' + run.goldAtStart + ' saved, cap $' + interestCap() + ')</span><span>+$' + inc.interest + '</span><span>War Profiteer</span><span>+$' + inc.profiteer + '</span><span class="tot">TOTAL</span><span class="tot">+$' + inc.total + '</span></div>' + (inc.tokens ? '<div class="chip b" style="margin-top:6px">BOSS DEFEATED · +' + inc.tokens + ' WAR TOKENS</div>' : '') + '</div><div class="spacer"></div>';
       h += '<button class="btn sm' + (run.autoAdvance ? ' on' : '') + '" data-act="auto">AUTO-ADVANCE ' + (run.autoAdvance ? 'ON' : 'OFF') + '</button>';
       if (run.wave === 15 && !run.endless) h += '<button class="btn gold" data-act="runwin">CLAIM VICTORY ▶</button>';
       else h += '<button class="btn pri" data-act="toshop">WAR CAMP ▶</button>';
       h += '</div><div id="autoNote" style="color:var(--dim);font-size:12px;font-family:var(--mono)"></div>';
     } else {
-      h += '<div style="display:flex;gap:12px;align-items:center"><div style="color:var(--red)">Your warband has fallen at Wave ' + run.wave + '.</div><div class="spacer"></div><button class="btn mag" data-act="gameover">END RUN</button></div>';
+      h += '<div class="rc-acts" style="align-items:center"><div style="color:var(--red)">Your warband has fallen at Wave ' + run.wave + '.</div><div class="spacer"></div><button class="btn mag" data-act="gameover">END RUN</button></div>';
     }
     h += '</div></div>';
     $s.innerHTML = h;
@@ -356,35 +365,35 @@
   }
   function sellValue(a) { var mult = a.veteran ? get(ECON, 'veteranMerge.copiesRequired', 3) : a.copies; return Math.max(1, Math.floor(priceOf(a.unitId) * mult * get(ECON, 'sellRefund.regiment', 0.5))); }
   function renderShop() {
-    var s = run.shop, h = '<div class="scr"><div class="col shop-main">';
+    var s = run.shop, h = '<div class="scr shop"><div class="col shop-main">';
     var w = waveDef(run.wave);
-    h += '<div style="display:flex;gap:10px;align-items:center"><h2 style="font-family:var(--mono);letter-spacing:4px;color:var(--gold)">WAR CAMP</h2><div class="stat"><em>NEXT</em>Wave ' + run.wave + ' · ' + esc((T[w.terrainId] || {}).name || '') + (w.isBoss ? ' · <span style="color:var(--red)">BOSS: ' + esc(w.bossName) + '</span>' : '') + '</div><div class="spacer"></div>' +
+    h += '<div class="shop-top"><div class="shop-head"><h2 style="font-family:var(--mono);letter-spacing:4px;color:var(--gold)">WAR CAMP</h2><div class="stat"><em>NEXT</em>Wave ' + run.wave + ' · ' + esc((T[w.terrainId] || {}).name || '') + (w.isBoss ? ' · <span style="color:var(--red)">BOSS: ' + esc(w.bossName) + '</span>' : '') + '</div></div><div class="spacer"></div><div class="shop-actions">' +
       '<button class="btn" data-act="reroll"' + (run.freeRerolls > 0 || run.gold >= run.rerollCost ? '' : ' disabled') + '>⟳ REROLL ' + (run.freeRerolls > 0 ? '(FREE)' : '$' + run.rerollCost) + '</button>' +
-      '<button class="btn pri" data-act="nextwave">DEPLOY WAVE ' + run.wave + ' ▶</button></div>';
+      '<button class="btn pri" data-act="nextwave">DEPLOY WAVE ' + run.wave + ' ▶</button></div></div>';
     // top shelf
-    h += '<div class="panel"><div class="ptitle">Top Shelf — War Banners (' + run.banners.length + '/5 slots · sell 50%) &nbsp;|&nbsp; For Sale</div><div class="shelf top">';
+    h += '<div class="panel"><div class="ptitle">' + lab('Top Shelf — War Banners (' + run.banners.length + '/5 slots · sell 50%) &nbsp;|&nbsp; For Sale', 'War Banners · ' + run.banners.length + '/5 slots · tap to inspect / sell') + '</div><div class="shelf top"><div class="slots">';
     for (var i = 0; i < 5; i++) {
       var bid = run.banners[i];
       if (bid) h += '<div class="card banner" data-act="binspect" data-id="' + bid + '"><span class="r" style="color:var(--gold)">OWNED</span><h4>⚑ ' + esc(B[bid].name) + '</h4><div class="d">' + esc(B[bid].desc) + '</div><button class="btn sm" data-act="sellban" data-id="' + bid + '">SELL $' + Math.floor(priceOf(bid) * get(ECON, 'sellRefund.banner', 0.5)) + '</button></div>';
       else h += '<div class="card slot">EMPTY SLOT</div>';
     }
-    h += '<div style="width:1px;background:var(--line)"></div>';
+    h += '</div><div class="shelf-div"></div><div class="offers"><div class="ptitle m-only">For Sale</div>';
     s.banners.forEach(function (o, j) {
       if (!o.id || o.sold) { h += '<div class="card slot">SOLD OUT</div>'; return; }
       var bb = B[o.id];
       h += '<div class="card banner offer' + (o.frozen ? ' frozen' : '') + '" data-act="binspect" data-id="' + o.id + '"><span class="price">$' + priceOf(o.id) + '</span><h4>⚑ ' + esc(bb.name) + '</h4><div class="d">' + esc(bb.desc) + '</div><div class="acts"><button class="btn sm gold" data-act="buyban" data-i="' + j + '"' + (run.gold >= priceOf(o.id) && run.banners.length < 5 ? '' : ' disabled') + '>BUY</button><button class="btn sm" data-act="freeze" data-k="banners" data-i="' + j + '">' + (o.frozen ? 'UNFREEZE' : 'FREEZE') + '</button></div></div>';
     });
-    h += '</div></div>';
+    h += '</div></div></div>';
     // middle shelf
-    h += '<div class="panel"><div class="ptitle">Middle Shelf — Regiments (3 copies = Veteran: 1.8× HP/DMG, +25% squad)</div><div class="shelf">';
+    h += '<div class="panel"><div class="ptitle">' + lab('Middle Shelf — Regiments (3 copies = Veteran: 1.8× HP/DMG, +25% squad)', 'Regiments · 3 copies = ★ Veteran (1.8× HP/DMG)') + '</div><div class="shelf regs">';
     s.regs.forEach(function (o, j) {
       if (o.sold) { h += '<div class="card sold"></div>'; return; }
       var u = U[o.id], own = run.army.find(function (a) { return a.unitId === o.id && !a.veteran; });
-      h += '<div class="card' + (o.frozen ? ' frozen' : '') + '" data-act="sinspect" data-id="' + o.id + '" style="border-color:' + fcol(u.factionId) + '55">' + (own ? '<span class="merge-own">' + own.copies + '/3</span>' : '') + '<div style="display:flex;justify-content:space-between"><span class="r ' + u.rarity + '">' + u.rarity + '</span><span class="price">$' + priceOf(o.id) + '</span></div><img class="th" src="' + thumb(o.id, 'player') + '" alt=""><h4 style="color:' + fcol(u.factionId) + '">' + esc(u.name) + '</h4><div class="d">' + esc(u.role) + ' · ×' + u.squadSize + '<br><b style="color:#ff8cff">' + esc(u.traitName) + '</b></div><div class="acts"><button class="btn sm pri" data-act="buyreg" data-i="' + j + '"' + (run.gold >= priceOf(o.id) && canAdd(o.id) ? '' : ' disabled') + '>BUY</button><button class="btn sm" data-act="freeze" data-k="regs" data-i="' + j + '">' + (o.frozen ? 'UNFREEZE' : 'FREEZE') + '</button></div></div>';
+      h += '<div class="card reg' + (o.frozen ? ' frozen' : '') + '" data-act="sinspect" data-id="' + o.id + '" style="border-color:' + fcol(u.factionId) + '55">' + (own ? '<span class="merge-own">' + own.copies + '/3' + lab('', ' OWNED') + '</span>' : '') + '<div class="rp" style="display:flex;justify-content:space-between"><span class="r ' + u.rarity + '">' + u.rarity + '</span><span class="price">$' + priceOf(o.id) + '</span></div><img class="th" src="' + thumb(o.id, 'player') + '" alt=""><h4 style="color:' + fcol(u.factionId) + '">' + esc(u.name) + '</h4><div class="d">' + esc(u.role) + ' · ×' + u.squadSize + '<br><b style="color:#ff8cff">' + esc(u.traitName) + '</b></div><div class="acts"><button class="btn sm pri" data-act="buyreg" data-i="' + j + '"' + (run.gold >= priceOf(o.id) && canAdd(o.id) ? '' : ' disabled') + '>BUY</button><button class="btn sm" data-act="freeze" data-k="regs" data-i="' + j + '">' + (o.frozen ? 'UNFREEZE' : 'FREEZE') + '</button></div></div>';
     });
     h += '</div></div>';
     // bottom shelf
-    h += '<div class="panel"><div class="ptitle">Bottom Shelf — Sealed Booster Crates</div><div class="shelf">';
+    h += '<div class="panel"><div class="ptitle">' + lab('Bottom Shelf — Sealed Booster Crates', 'Sealed Booster Crates · pick 1 of 3') + '</div><div class="shelf crates">';
     s.crates.forEach(function (c, j) {
       if (c.sold) { h += '<div class="card crate slot">OPENED</div>'; return; }
       var cost = c.type === 'faction' ? get(ECON, 'prices.factionCrate', 6) : get(ECON, 'prices.monsterRelicCrate', 10);
@@ -427,22 +436,22 @@
   function showPick(opts, title) {
     var h = '<div class="mbox"><h2>' + esc(title) + ' — PICK 1</h2><div class="pick">';
     opts.forEach(function (o, i) {
-      if (o.banner) { var b = B[o.banner]; h += '<div class="card banner" style="width:190px"><span class="r" style="color:var(--gold)">WAR BANNER</span><h4>⚑ ' + esc(b.name) + '</h4><div class="d">' + esc(b.desc) + '</div><button class="btn sm gold" data-act="pickopt" data-i="' + i + '"' + (run.banners.length < 5 ? '' : ' disabled') + '>' + (run.banners.length < 5 ? 'TAKE' : 'SLOTS FULL') + '</button></div>'; }
-      else { var u = U[o.unit], ok = canAdd(o.unit); h += '<div class="card" style="width:190px;border-color:' + fcol(u.factionId) + '77"><span class="r ' + u.rarity + '">' + u.rarity + '</span><img class="th" src="' + thumb(o.unit, 'player') + '" alt=""><h4 style="color:' + fcol(u.factionId) + '">' + esc(u.name) + '</h4><div class="d">' + esc(u.role) + ' · ×' + u.squadSize + '<br>' + esc(u.traitDesc) + '</div><button class="btn sm pri" data-act="pickopt" data-i="' + i + '"' + (ok ? '' : ' disabled') + '>' + (ok ? 'TAKE' : 'ARMY FULL') + '</button></div>'; }
+      if (o.banner) { var b = B[o.banner]; h += '<div class="card banner pickcard"><span class="r" style="color:var(--gold)">WAR BANNER</span><h4>⚑ ' + esc(b.name) + '</h4><div class="d">' + esc(b.desc) + '</div><button class="btn sm gold" data-act="pickopt" data-i="' + i + '"' + (run.banners.length < 5 ? '' : ' disabled') + '>' + (run.banners.length < 5 ? 'TAKE' : 'SLOTS FULL') + '</button></div>'; }
+      else { var u = U[o.unit], ok = canAdd(o.unit); h += '<div class="card pickcard" style="border-color:' + fcol(u.factionId) + '77"><span class="r ' + u.rarity + '">' + u.rarity + '</span><img class="th" src="' + thumb(o.unit, 'player') + '" alt=""><h4 style="color:' + fcol(u.factionId) + '">' + esc(u.name) + '</h4><div class="d">' + esc(u.role) + ' · ×' + u.squadSize + '<br>' + esc(u.traitDesc) + '</div><button class="btn sm pri" data-act="pickopt" data-i="' + i + '"' + (ok ? '' : ' disabled') + '>' + (ok ? 'TAKE' : 'ARMY FULL') + '</button></div>'; }
     });
-    h += '</div><div style="text-align:center"><button class="btn sm" data-act="closemodal">SKIP</button></div></div>';
+    h += '</div><div class="m-acts" style="justify-content:center"><button class="btn sm" data-act="closemodal">SKIP</button></div></div>';
     $modal.innerHTML = h; $modal.classList.add('open'); $modal._opts = opts;
   }
   function closeModal() { $modal.classList.remove('open'); $modal.innerHTML = ''; }
   function modalMsg(title, body, buttons) {
-    $modal.innerHTML = '<div class="mbox"><h2>' + title + '</h2><div style="line-height:1.5">' + body + '</div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">' + buttons + '</div></div>';
+    $modal.innerHTML = '<div class="mbox"><h2>' + title + '</h2><div style="line-height:1.5">' + body + '</div><div class="m-acts" style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">' + buttons + '</div></div>';
     $modal.classList.add('open');
   }
 
   /* ---------------- run end ---------------- */
   function runWin() {
     meta.runsWon++; meta.endlessUnlocked = true; saveMeta();
-    modalMsg('★ THE SPIRE HAS FALLEN ★', 'You conquered all 15 waves with the <b>' + esc((WB[run.warband] || {}).name) + '</b>.<br>War Tokens: <b style="color:var(--gold)">' + meta.warTokens + '</b> · Endless Mode is now unlocked.<br><br>Take your broken army into the infinite arena? Auto-Advance farms waves (and War Tokens) until you hit the wall.',
+    modalMsg('★ THE SPIRE HAS FALLEN ★', 'You conquered all 15 waves with <b>' + esc((WB[run.warband] || {}).name) + '</b>.<br>War Tokens: <b style="color:var(--gold)">' + meta.warTokens + '</b> · Endless Mode is now unlocked.<br><br>Take your broken army into the infinite arena? Auto-Advance farms waves (and War Tokens) until you hit the wall.',
       '<button class="btn" data-act="retire">RETIRE TO TITLE</button><button class="btn gold" data-act="endless">ENTER ENDLESS MODE ▶</button>');
   }
   function gameOver() {
@@ -468,12 +477,16 @@
       case 'pick': var a = run.army.find(function (x) { return x.uid === el.getAttribute('data-uid'); }); if (a) { sel = sel === a.uid ? null : a.uid; inspectId = a.unitId; audio('click'); renderDeploy(); } break;
       case 'cell':
         var cc = +el.getAttribute('data-c'), rr = +el.getAttribute('data-r'), occ = slotOf(cc, rr);
-        if (sel) placeUid(sel, cc, rr);
-        else if (occ) { sel = occ.uid; inspectId = occ.unitId; renderDeploy(); }
+        if (sel) { if (occ && occ.uid === sel) { sel = null; renderDeploy(); } else placeUid(sel, cc, rr); }
+        else if (occ) { sel = occ.uid; inspectId = occ.unitId; audio('click'); renderDeploy(); }
+        else { var hn = document.querySelector('.hint'); if (hn) { hn.classList.remove('nudge'); void hn.offsetWidth; hn.classList.add('nudge'); } }
         break;
+      case 'desel': sel = null; renderDeploy(); break;
+      case 'info': openSheet(); break;
+      case 'closeinsp': closeSheet(); break;
       case 'einspect': case 'sinspect': case 'ainspect':
-        inspectId = id || (run.army.find(function (x) { return x.uid === el.getAttribute('data-uid'); }) || {}).unitId; var ins = document.getElementById('insp'); if (ins) ins.innerHTML = inspector(inspectId); break;
-      case 'binspect': modalMsg('⚑ ' + esc(B[id].name), esc(B[id].desc) + '<br><br><i style="color:var(--dim)">' + esc(copy('bannerQuips', id)) + '</i>', '<button class="btn" data-act="closemodal">CLOSE</button>'); break;
+        inspectId = id || (run.army.find(function (x) { return x.uid === el.getAttribute('data-uid'); }) || {}).unitId; var ins = document.getElementById('insp'); if (ins) ins.innerHTML = inspector(inspectId); openSheet(); break;
+      case 'binspect': var ownedB = run && screen === 'shop' && run.banners.indexOf(id) >= 0; modalMsg('⚑ ' + esc(B[id].name), esc(B[id].desc) + '<br><br><i style="color:var(--dim)">' + esc(copy('bannerQuips', id)) + '</i>', (ownedB ? '<button class="btn mag" data-act="sellban" data-id="' + id + '">SELL $' + Math.floor(priceOf(id) * get(ECON, 'sellRefund.banner', 0.5)) + '</button>' : '') + '<button class="btn" data-act="closemodal">CLOSE</button>'); break;
       case 'autodeploy': autoDeploy(true); audio('click'); renderDeploy(); break;
       case 'cleargrid': run.army.forEach(function (x) { x.col = null; x.row = null; }); renderDeploy(); break;
       case 'fight': clearTimeout(autoTimer); startBattle(); break;
@@ -492,7 +505,7 @@
       case 'freeze': var o = run.shop[el.getAttribute('data-k')][i]; if (o) { o.frozen = !o.frozen; audio('click'); renderShop(); } break;
       case 'buyreg': buyReg(i); break;
       case 'buyban': var ob = run.shop.banners[i]; if (ob && !ob.sold && run.gold >= priceOf(ob.id) && run.banners.length < 5) { run.gold -= priceOf(ob.id); run.banners.push(ob.id); discover(ob.id); ob.sold = true; ob.frozen = false; audio('buy'); toast('⚑ ' + B[ob.id].name + ' raised!', 'gold'); renderTop(); renderShop(); } break;
-      case 'sellban': var bi = run.banners.indexOf(id); if (bi >= 0) { run.banners.splice(bi, 1); run.gold += Math.floor(priceOf(id) * get(ECON, 'sellRefund.banner', 0.5)); audio('sell'); renderTop(); renderShop(); } break;
+      case 'sellban': closeModal(); var bi = run.banners.indexOf(id); if (bi >= 0) { run.banners.splice(bi, 1); run.gold += Math.floor(priceOf(id) * get(ECON, 'sellRefund.banner', 0.5)); audio('sell'); renderTop(); renderShop(); } break;
       case 'sellreg': var ai = run.army.findIndex(function (x) { return x.uid === el.getAttribute('data-uid'); }); if (ai >= 0) { if (run.army.length <= 1) { toast('Keep at least one regiment'); break; } run.gold += sellValue(run.army[ai]); run.army.splice(ai, 1); audio('sell'); renderTop(); renderShop(); } break;
       case 'crate': openCrate(i); break;
       case 'pickopt': var op = $modal._opts && $modal._opts[i]; if (!op) break; closeModal();

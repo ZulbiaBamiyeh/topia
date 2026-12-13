@@ -127,3 +127,54 @@ The page measures `scrollWidth×scrollHeight = 1280×800` on every screen: Title
 | P6 | UX | `src/ui-app.js` `goDeploy()` | Regiments bought in the shop appear unplaced on the Deploy grid until AUTO-DEPLOY or BEGIN BATTLE. `startBattle()` auto-places them, so nothing is lost | Buy a regiment → Deploy | Call `autoDeploy()` in `goDeploy()` for new units |
 
 No soft-locks, stalls, NaN, broken references or failed mechanics were found. **SHIP IT.**
+
+---
+
+## v1.0.1 Mobile QA Addendum
+
+**VERDICT: SHIP IT** ✅
+
+No blocking issues. The mobile overhaul works across the full core loop at 390×844, and 844×390 and 1280×800 show no regressions. I found **0 console/page errors or warnings**, **0 uncaught exceptions**, and **0 external network requests**. Every screen at every viewport measured `document.documentElement.scrollWidth <= clientWidth`. There are a few non-blocking mobile polish items, listed below.
+
+- **Build under test:** `/workspace/topia/index.html` (243,635 bytes, mtime 2026-12-14 00:56 AEST). It is byte-identical to a fresh `node tools/assemble.js` of `tools/template.html` + `src/*.js`. I modified no game files.
+- **Harness:** `google-chrome --headless=new` driven over CDP with Node 24's built-in `WebSocket`. Mobile viewports used `Emulation.setDeviceMetricsOverride` (DPR 2, `mobile: true`) plus `Emulation.setTouchEmulationEnabled`, and input was real `Input.dispatchTouchEvent` taps. Desktop 1280×800 used DPR 1 and mouse clicks. The harness listened to `Runtime.exceptionThrown`, `Runtime.consoleAPICalled`, `Log.entryAdded`, `Network.loadingFailed` and `Network.requestWillBeSent`.
+- **Test aids (disclosed):** I gave a debug gold grant (`run.gold = 30`) before the crate tests, because buying, freezing and rerolling had left too little gold. To reach the Wave 15 run-win modal, I set `run.wave = 15` and swapped in 8 veteran Mythics.
+
+### Mobile portrait: 390×844, DPR 2, touch
+
+| Screen | Result | Observed |
+|---|---|---|
+| Title / Warband Select | ✅ | 4 warband cards stack in one column, and the meta stats sit in a 3×2 grid. Tapping a locked warband selects it, and MUSTER stays disabled. The sticky **▶ MUSTER WARBAND** bar is full width and 52 px tall. `scrollWidth` 390/390. `mobile-01-title.png` |
+| Deploy: tap to select, place and swap | ✅ | Tapping the Glade Archers roster card selects it: the card and its cell highlight, 11 cells glow as drop targets, and the hint reads "Glade Archers → tap a glowing cell ⓘ INFO CANCEL". Tapping cell 1,0 moved it from 2,1 to 1,0. Tapping Iron Shieldwall on the grid, then the Goblin Spearmen cell, swapped the two (0,1 ↔ 0,2). |
+| Deploy: Inspector bottom sheet | ✅ | ⓘ INFO opens the sheet (`#insp.open`, visible, y 497–770, sitting above the pinned bar) with stats, trait and blurb. The ✕ close button is 44×38 and closes it cleanly. Tapping an enemy cell opens the enemy's sheet, and ✕ closes it. |
+| Deploy: pinned BEGIN BATTLE | ✅ | The `.dep-actions` bar is `position: sticky` at y 779–844 and stays in view while scrolling. AUTO-DEPLOY is 119×48, CLEAR 67×48 and BEGIN BATTLE 162×48, and all three receive taps. `mobile-02-deploy.png` |
+| Battle | ✅ | The canvas backing store is 780×412 for 390×206 CSS px (DPR 2), so it renders sharply. Pause holds sim time at 0. Speed measured 1.0× / 2.0× / 4.0× sim-seconds per wall-second, and the `.on` state follows the tapped button. The banner strip is readable at 14 px; with banners equipped it showed "⚑ Artillery Calibration" and "⚑ Reinforcement Horn" chips. `mobile-03-battle.png` shows the mid-battle clash with projectile arcs and pixel bursts. |
+| MVP Recap | ✅ | VICTORY · WAVE 1 shows horizontal Damage and Kills bars for 3 regiments with an MVP tag. The War Chest reads base +$6, survivors +$2, interest +$0, profiteer +$0, total +$8, and gold goes $8 → $16. `scrollWidth` 390/390. `mobile-04-mvp.png` |
+| War Camp Shop | ✅ | Buying a regiment cost $4 (gold 16 → 12) and added a copy. Buying a banner cost $8 and filled a slot. FREEZE toggles to UNFREEZE and shows a FROZEN badge, and the frozen offer survived a reroll, which went $2 → $3. Both booster crates open a pick-1-of-3 modal that fits the screen (Faction: box y 65–779; Monster & Relic: y 125–719). TAKE adds the pick and closes the modal. "ARMY FULL" disables correctly. The pinned **⟳ REROLL / DEPLOY WAVE ▶** bar is `sticky` at y 779–844, with buttons 142×48 and 214×48. `mobile-05-shop.png` |
+| Victory copy fix (v1.0 P1) | ✅ | The run-win modal reads **"You conquered all 15 waves with The Vanguard Pact."** `src/ui-app.js:454` and `index.html:3977` both use `'with '`. |
+| localStorage | ✅ | After the run win, a reload shows War Tokens 3, Best Wave 15 and Runs Won 1 on the title screen. |
+
+### Landscape 844×390 (DPR 2, touch) and desktop 1280×800 (DPR 1) regression
+
+| Viewport | Loop | Console/page errors | Horizontal overflow | Layout |
+|---|---|---|---|---|
+| 844×390 | Title → Deploy (tap select/place/swap, sheet open/close) → Battle (pause, 1×/2×/4×) → Recap → Shop (buy, freeze, reroll, both crates, banner buy) → Deploy W2 → Battle W2 | 0 | 0 on every screen | Clean. The two grids sit side by side, the battle canvas is 822×246 CSS px, and crate modals use 3 columns. Veteran Merge fired when a crate pick made 3 Goblin Spearmen copies. |
+| 1280×800 | Same loop with mouse clicks | 0 | 0 on every screen | Unchanged desktop layout. The Inspector is a static side panel, and the top bar shows the full labels. One Monster & Relic crate offered 3 units while the army was full, so all 3 showed ARMY FULL and SKIP closed the modal. That is correct behaviour, not a bug. |
+
+### Visual inspection of the 5 mobile screenshots (780×1688 px = 390×844 @2x)
+
+All 5 are readable on a phone. Text is legible, buttons are at least 42 px tall (the pinned bars are 48–52 px), and nothing is clipped or overlapping. Small notes:
+- `mobile-03-battle.png`: in portrait the battlefield is a 390×206 strip, which leaves a large empty area below the rotate hint. See M3.
+- `mobile-05-shop.png`: the Regiment shelf heading wraps so that "HP/DMG)" sits alone on a second line. Cosmetic only.
+
+### Non-blocking polish (mobile)
+
+| ID | Sev | File / line | Issue | Suggested fix |
+|---|---|---|---|---|
+| M1 | Low–Medium (UX) | `src/ui-app.js:189` (`goDeploy`), `:353` (`goShop`), `:169` (`goTitle`) | `#screen` keeps its scroll position across screen changes. If the player scrolls the shop down and taps DEPLOY WAVE, Deploy opens scrolled to the bottom: `scrollTop` 418/418 at 390×844 and 394/394 at 844×390. The terrain, roster and hint are then off-screen, which matters most when new regiments are unplaced (v1.0 P6). At 844×390, a scrolled recap also carries into the shop (`scrollTop` 358). Nothing is lost, because BEGIN BATTLE stays pinned and the player can scroll up. | Reset `document.getElementById('screen').scrollTop = 0` in `goDeploy()`, `goShop()` and `goTitle()`. |
+| M2 | Low (UX) | `tools/template.html:196` (`.cta-bar`, landscape title) | At 844×390 the sticky full-width MUSTER WARBAND bar covers the lower half of the warband cards until the player scrolls. | Give the title scroll area bottom padding equal to the bar height, or make the bar non-overlapping in landscape. |
+| M3 | Cosmetic | `tools/template.html` `.canvas-wrap` (portrait, aspect 1200/640) | The portrait battlefield is small (about 206 px tall), and units and morale bars are tiny. The "↻ Rotate your phone for a bigger battlefield" hint is shown. | Optional: allow a taller portrait canvas, or a camera zoom on the action. |
+| M4 | Cosmetic | `tools/template.html:271` (`.shelf.top .slots .card h4`) | Owned banner names in the 5-slot strip wrap mid-word or get ellipsized ("Artillery Calibratio n", "Reinforce ment…"). | Allow 2 lines with `word-break: normal`, or use a smaller font / `title` attribute. |
+| M5 | Cosmetic | `tools/template.html:125/177` (`.toast`) | Purchase and merge toasts sit over the WAR CAMP heading, or over crate cards in landscape, for 1.6 s. | Optional: move toasts below the top bar edge or shorten their duration. |
+
+**SHIP IT.** M1 is the most worthwhile follow-up, but it does not block v1.0.1.
