@@ -145,18 +145,36 @@
   P.hasB = function (side, id) { return side === 'player' && !!this.bset[id]; };
 
   P.setCanvas = function (canvas) {
+    if (this._ro) { try { this._ro.disconnect(); } catch (e) {} this._ro = null; }
     this.canvas = canvas; this.ctx = canvas ? canvas.getContext('2d') : null; this.resize();
+    var self = this;
+    if (canvas && root.ResizeObserver) {
+      try { this._ro = new root.ResizeObserver(function () { if (!self.destroyed) self.resize(true); }); this._ro.observe(canvas.parentNode || canvas); } catch (e) { this._ro = null; }
+    }
   };
-  P.resize = function () {
+  /* Full-bleed view: the canvas backing store always matches clientSize * dpr (no letterboxing).
+   * World (W x H) positions are mapped across the whole canvas; on portrait screens the world is
+   * rotated 90deg (player at the bottom, enemy at the top) so the lanes spread down the tall screen.
+   * Sprites, projectiles, banners and bars are drawn with ONE uniform scale factor k (never stretched). */
+  P.resize = function (redraw) {
     if (!this.canvas) return;
     var c = this.canvas, dpr = Math.min(2, root.devicePixelRatio || 1);
-    var cw = c.clientWidth || c.width || W, ch = c.clientHeight || c.height || H;
+    var cw = c.clientWidth || (c.width / dpr) || W, ch = c.clientHeight || (c.height / dpr) || H;
     var pw = Math.max(1, Math.round(cw * dpr)), ph = Math.max(1, Math.round(ch * dpr));
-    if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
-    var s = Math.min(pw / W, ph / H);
-    this.view = { s: s, ox: (pw - W * s) / 2, oy: (ph - H * s) / 2, pw: pw, ph: ph };
-    this.bgCache = null;
+    var changed = c.width !== pw || c.height !== ph;
+    if (changed) { c.width = pw; c.height = ph; }
+    var rot = cw / ch < 1;
+    var sx = rot ? pw / H : pw / W, sy = rot ? ph / W : ph / H;
+    var lo = Math.min(sx, sy), hi = Math.max(sx, sy);
+    var k = lo * Math.min(1.15, Math.sqrt(hi / lo));
+    var old = this.view;
+    this.view = { rot: rot, sx: sx, sy: sy, k: k, s: k, ku: Math.max(k, 0.6 * dpr), dpr: dpr, pw: pw, ph: ph, cw: cw, ch: ch };
+    if (changed || !old || old.rot !== rot) this.bgCache = null;
+    if (redraw && changed && this.ctx && !this.destroyed) { try { this.render(); } catch (e) {} }
   };
+  /* world -> device-pixel screen coordinates */
+  P.mapX = function (x, y) { var v = this.view; return v.rot ? y * v.sx : x * v.sx; };
+  P.mapY = function (x, y) { var v = this.view; return v.rot ? (W - x) * v.sy : y * v.sy; };
 
   P.addRegiment = function (side, entry, override) {
     var def = this.unitsById[entry.unitId];
@@ -921,19 +939,23 @@
   };
 
   /* ---------------- render ---------------- */
-  P.drawBackground = function (ctx) {
+  P.drawBackground = function (ctx, shx, shy) {
     var v = this.view;
     var now = this.t;
     if (!this.bgCache || now - this.bgCacheT > 0.25) {
-      if (!this.bgCache) { this.bgCache = document.createElement('canvas'); this.bgCache.width = Math.max(1, Math.round(W * v.s)); this.bgCache.height = Math.max(1, Math.round(H * v.s)); }
+      if (!this.bgCache) { this.bgCache = document.createElement('canvas'); this.bgCache.width = v.pw; this.bgCache.height = v.ph; }
       var g = this.bgCache.getContext('2d');
-      g.setTransform(v.s, 0, 0, v.s, 0, 0);
+      g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#0B0D14'; g.fillRect(0, 0, v.pw, v.ph);
+      // full world affine (terrain fills 100% of the canvas and lines up with the sim's terrain hitboxes)
+      if (v.rot) g.setTransform(0, -v.sy, v.sx, 0, 0, W * v.sy); else g.setTransform(v.sx, 0, 0, v.sy, 0, 0);
       var drawn = false;
       try { if (NL.Sprites && NL.Sprites.drawBattlefield) { g.fillStyle = '#0B0D14'; g.fillRect(0, 0, W, H); NL.Sprites.drawBattlefield(g, W, H, this.terrainId, now * 1000); drawn = true; } } catch (e) { drawn = false; }
       if (!drawn) { drawFallbackField(g, now); drawTerrainOverlay(g, this.terrainId, now); }
+      g.setTransform(1, 0, 0, 1, 0, 0);
       this.bgCacheT = now;
     }
-    ctx.drawImage(this.bgCache, 0, 0, W, H);
+    ctx.setTransform(1, 0, 0, 1, shx, shy);
+    ctx.drawImage(this.bgCache, 0, 0);
   };
 
   function drawFallbackField(g, time) {
@@ -974,15 +996,18 @@
     var ctx = this.ctx, v = this.view; if (!ctx || !v) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#07080D'; ctx.fillRect(0, 0, v.pw, v.ph);
-    var sx = 0, sy = 0;
-    if (this.shake > 0.05) { sx = (Math.random() - 0.5) * this.shake * 2; sy = (Math.random() - 0.5) * this.shake * 2; }
-    ctx.setTransform(v.s, 0, 0, v.s, v.ox + sx * v.s, v.oy + sy * v.s);
-    this.drawBackground(ctx);
+    var k = v.k, R = v.rot, SX = v.sx, SY = v.sy;
+    function mx(x, y) { return R ? y * SX : x * SX; }
+    function my(x, y) { return R ? (W - x) * SY : y * SY; }
+    var shx = 0, shy = 0;
+    if (this.shake > 0.05) { shx = (Math.random() - 0.5) * this.shake * 2 * k; shy = (Math.random() - 0.5) * this.shake * 2 * k; }
+    this.drawBackground(ctx, shx, shy);
     var t = this.t, i, u;
-    // units sorted by y (ground first, aerial last)
+    // units sorted by screen y (ground first, aerial last)
     var list = this._drawList || (this._drawList = []); list.length = 0;
     for (i = 0; i < this.units.length; i++) if (this.units[i].alive) list.push(this.units[i]);
-    list.sort(function (a, b) { return (a.aerial - b.aerial) || (a.y - b.y); });
+    if (R) list.sort(function (a, b) { return (a.aerial - b.aerial) || (b.x - a.x); });
+    else list.sort(function (a, b) { return (a.aerial - b.aerial) || (a.y - b.y); });
     for (i = 0; i < list.length; i++) {
       u = list[i];
       var reg = u.reg, def = reg.def;
@@ -991,54 +1016,83 @@
       var size = drawSizeFor(u.mass), iw = img.width || size, ih = img.height || size, sc = size / Math.max(iw, ih);
       var dw = iw * sc, dh = ih * sc;
       var bob = u.moving ? Math.abs(Math.sin(t * 11 + u.phase)) * -2.2 : 0;
-      var lx = 0, ly = 0; if (u.lungeT > 0) { var lk = Math.sin((u.lungeT / 0.14) * Math.PI) * 5; lx = u.lx * lk; ly = u.ly * lk; }
-      var px = u.x + lx, py = u.y + bob + ly;
-      if (u.aerial) { ctx.globalAlpha = 0.3; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(u.x, u.y + 14, dw * 0.35, 4, 0, 0, 6.283); ctx.fill(); py -= 12; }
+      var lx = 0, ly = 0;
+      if (u.lungeT > 0) { var lk = Math.sin((u.lungeT / 0.14) * Math.PI) * 5; var dlx = u.lx || 0, dly = u.ly || 0; lx = (R ? dly : dlx) * lk; ly = (R ? -dlx : dly) * lk; }
+      // uniform transform per unit: screen position from the world map, sprite at scale k
+      ctx.setTransform(k, 0, 0, k, mx(u.x, u.y) + shx, my(u.x, u.y) + shy);
+      var px = lx, py = bob + ly;
+      if (u.aerial) { ctx.globalAlpha = 0.3; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(0, 14, dw * 0.35, 4, 0, 0, 6.283); ctx.fill(); py -= 12; }
       ctx.globalAlpha = u.invis ? 0.22 : (reg.routing ? 0.65 : 1);
       ctx.drawImage(img, px - dw / 2, py - dh / 2, dw, dh);
       if (u.shield > 0) { ctx.globalAlpha = 0.5; ctx.strokeStyle = '#B8C7D9'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(px, py, size * 0.55, 0, 6.283); ctx.stroke(); }
       if (u.mass >= 5 && u.hp < u.maxHp) { ctx.globalAlpha = 0.9; ctx.fillStyle = '#300'; ctx.fillRect(px - 16, py - dh / 2 - 6, 32, 3); ctx.fillStyle = reg.color; ctx.fillRect(px - 16, py - dh / 2 - 6, 32 * Math.max(0, u.hp / u.maxHp), 3); }
     }
     ctx.globalAlpha = 1;
+    // everything below is drawn in device pixels (identity + shake) with sizes scaled by k
+    ctx.setTransform(1, 0, 0, 1, shx, shy);
     // projectiles (additive glow)
     ctx.globalCompositeOperation = 'lighter';
     for (i = 0; i < this.projectiles.length; i++) {
       var p = this.projectiles[i];
       p.trail.push(p.x, p.y); if (p.trail.length > 16) p.trail.splice(0, 2);
-      ctx.strokeStyle = p.col; ctx.lineWidth = p.kind === 'cannon' || p.kind === 'goblin' ? 3 : 1.5; ctx.globalAlpha = 0.5;
-      ctx.beginPath(); for (var k = 0; k < p.trail.length; k += 2) { if (k === 0) ctx.moveTo(p.trail[k], p.trail[k + 1]); else ctx.lineTo(p.trail[k], p.trail[k + 1]); } ctx.stroke();
-      ctx.globalAlpha = 0.25; ctx.fillStyle = p.col; var gr = p.kind === 'arrow' ? 4 : 8; ctx.beginPath(); ctx.arc(p.x, p.y, gr, 0, 6.283); ctx.fill();
+      ctx.strokeStyle = p.col; ctx.lineWidth = (p.kind === 'cannon' || p.kind === 'goblin' ? 3 : 1.5) * k; ctx.globalAlpha = 0.5;
+      ctx.beginPath(); for (var q2 = 0; q2 < p.trail.length; q2 += 2) { var tx0 = mx(p.trail[q2], p.trail[q2 + 1]), ty0 = my(p.trail[q2], p.trail[q2 + 1]); if (q2 === 0) ctx.moveTo(tx0, ty0); else ctx.lineTo(tx0, ty0); } ctx.stroke();
+      var ppx = mx(p.x, p.y), ppy = my(p.x, p.y);
+      ctx.globalAlpha = 0.25; ctx.fillStyle = p.col; var gr = (p.kind === 'arrow' ? 4 : 8) * k; ctx.beginPath(); ctx.arc(ppx, ppy, gr, 0, 6.283); ctx.fill();
       ctx.globalAlpha = 1; ctx.fillStyle = p.kind === 'arrow' || p.kind === 'lance' ? '#FFFFFF' : p.col;
-      var ps = p.kind === 'arrow' ? 1.6 : (p.kind === 'goblin' ? 4 : 3.2); ctx.fillRect(p.x - ps / 2, p.y - ps / 2, ps, ps);
+      var ps = (p.kind === 'arrow' ? 1.6 : (p.kind === 'goblin' ? 4 : 3.2)) * k; ctx.fillRect(ppx - ps / 2, ppy - ps / 2, ps, ps);
     }
     // effects
     for (i = 0; i < this.effects.length; i++) {
       var e = this.effects[i], f = e.life / e.max; ctx.globalAlpha = f; ctx.strokeStyle = e.col; ctx.fillStyle = e.col;
-      if (e.kind === 'ring') { ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(e.x, e.y, e.r1 - (e.r1 - e.r0) * f, 0, 6.283); ctx.stroke(); }
-      else if (e.kind === 'zap') { ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(e.x0, e.y0); var mx = (e.x0 + e.x1) / 2 + (Math.random() - 0.5) * 14, my = (e.y0 + e.y1) / 2 + (Math.random() - 0.5) * 14; ctx.lineTo(mx, my); ctx.lineTo(e.x1, e.y1); ctx.stroke(); }
-      else if (e.kind === 'cone') { ctx.globalAlpha = f * 0.35; ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.arc(e.x, e.y, e.r, e.a - 0.53, e.a + 0.53); ctx.closePath(); ctx.fill(); }
+      if (e.kind === 'ring') { ctx.lineWidth = 2 * k; ctx.beginPath(); ctx.arc(mx(e.x, e.y), my(e.x, e.y), Math.max(0, e.r1 - (e.r1 - e.r0) * f) * k, 0, 6.283); ctx.stroke(); }
+      else if (e.kind === 'zap') {
+        ctx.lineWidth = 2 * k; var zx0 = mx(e.x0, e.y0), zy0 = my(e.x0, e.y0), zx1 = mx(e.x1, e.y1), zy1 = my(e.x1, e.y1);
+        ctx.beginPath(); ctx.moveTo(zx0, zy0); ctx.lineTo((zx0 + zx1) / 2 + (Math.random() - 0.5) * 14 * k, (zy0 + zy1) / 2 + (Math.random() - 0.5) * 14 * k); ctx.lineTo(zx1, zy1); ctx.stroke();
+      }
+      else if (e.kind === 'cone') {
+        var ca = Math.cos(e.a), sa = Math.sin(e.a), ang = R ? Math.atan2(-ca * SY, sa * SX) : Math.atan2(sa * SY, ca * SX);
+        var cx0 = mx(e.x, e.y), cy0 = my(e.x, e.y);
+        ctx.globalAlpha = f * 0.35; ctx.beginPath(); ctx.moveTo(cx0, cy0); ctx.arc(cx0, cy0, e.r * k, ang - 0.53, ang + 0.53); ctx.closePath(); ctx.fill();
+      }
     }
-    // particles (confetti)
-    for (i = 0; i < this.particles.length; i++) { var q = this.particles[i]; ctx.globalAlpha = Math.min(1, q.life * 1.5); ctx.fillStyle = q.col; ctx.fillRect(q.x, q.y, q.s, q.s); }
+    // particles (confetti): spawn point mapped to screen, flight offset in screen space so gravity always falls down
+    for (i = 0; i < this.particles.length; i++) {
+      var q = this.particles[i]; if (q.ox === undefined) { q.ox = q.x; q.oy = q.y; }
+      var qs = q.s * k;
+      ctx.globalAlpha = Math.min(1, q.life * 1.5); ctx.fillStyle = q.col; ctx.fillRect(mx(q.ox, q.oy) + (q.x - q.ox) * k, my(q.ox, q.oy) + (q.y - q.oy) * k, qs, qs);
+    }
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
     // regiment banners + morale bars
-    for (i = 0; i < this.regs.length; i++) this.drawBanner(ctx, this.regs[i]);
-    // floating texts
-    ctx.font = 'bold 11px ui-monospace, Menlo, Consolas, monospace'; ctx.textAlign = 'center';
-    for (i = 0; i < this.texts.length; i++) { var tx = this.texts[i]; ctx.globalAlpha = Math.min(1, tx.life); ctx.fillStyle = tx.col; ctx.fillText(tx.s, tx.x, tx.y); }
+    for (i = 0; i < this.regs.length; i++) this.drawBanner(ctx, this.regs[i], shx, shy);
+    // floating texts (rise straight up the screen, readable minimum size)
+    ctx.setTransform(1, 0, 0, 1, shx, shy);
+    var fs = Math.max(9 * v.dpr, 11 * k);
+    ctx.font = 'bold ' + fs.toFixed(1) + 'px ui-monospace, Menlo, Consolas, monospace'; ctx.textAlign = 'center';
+    for (i = 0; i < this.texts.length; i++) {
+      var tx = this.texts[i]; if (tx.oy === undefined) tx.oy = tx.y;
+      ctx.globalAlpha = Math.min(1, tx.life); ctx.fillStyle = tx.col; ctx.fillText(tx.s, mx(tx.x, tx.oy), my(tx.x, tx.oy) + (tx.y - tx.oy) * k);
+    }
     ctx.globalAlpha = 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
   };
 
-  P.drawBanner = function (ctx, reg) {
+  P.drawBanner = function (ctx, reg, shx, shy) {
     if (reg.alive <= 0) return;
     if (reg.summoned && reg.alive < 2 && reg.unitId === 'skeleton_levy') return;
-    var top = Infinity;
-    for (var j = 0; j < reg.units.length; j++) { var u = reg.units[j]; if (u.alive && Math.abs(u.x - reg.cx) < 80 && u.y < top) top = u.y; }
-    if (top === Infinity) top = reg.cy;
-    var bx = clamp(reg.cx, 14, W - 14), by = clamp(top - drawSizeFor(reg.n.mass) * 0.7 - 16, 16, H - 10);
+    var v = this.view, k = v.k, ku = v.ku;
+    var cX = this.mapX(reg.cx, reg.cy), cY = this.mapY(reg.cx, reg.cy), top = Infinity, near = 80 * k;
+    for (var j = 0; j < reg.units.length; j++) {
+      var u = reg.units[j]; if (!u.alive) continue;
+      var ux = this.mapX(u.x, u.y); if (Math.abs(ux - cX) >= near) continue;
+      var uy = this.mapY(u.x, u.y); if (uy < top) top = uy;
+    }
+    if (top === Infinity) top = cY;
+    var bx = clamp(cX, 14 * ku, v.pw - 14 * ku), by = clamp(top - drawSizeFor(reg.n.mass) * 0.7 * k - 16 * ku, 16 * ku, v.ph - 16 * ku);
     var col = reg.color, white = reg.routing && Math.floor(this.t * 8) % 2 === 0;
     if (reg.bannerFlash > 0 && Math.floor(this.t * 12) % 2 === 0) white = true;
-    ctx.save(); ctx.translate(bx, by);
+    ctx.setTransform(ku, 0, 0, ku, bx + (shx || 0), by + (shy || 0));
+    ctx.save();
     if (reg.routing) ctx.rotate(Math.PI);
     ctx.strokeStyle = white ? '#FFFFFF' : col; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(0, 8); ctx.lineTo(0, -10); ctx.stroke();
@@ -1049,12 +1103,13 @@
     ctx.restore();
     if (!reg.routing) {
       var mw = 26, fr = clamp(reg.morale / 100, 0, 1);
-      ctx.globalAlpha = 0.85; ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(bx - mw / 2 - 1, by + 10, mw + 2, 4);
+      ctx.globalAlpha = 0.85; ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(-mw / 2 - 1, 10, mw + 2, 4);
       ctx.fillStyle = this.isFearless(reg) ? '#E8EEF5' : (fr > 0.5 ? '#39FF14' : (fr > 0.25 ? '#FFB800' : '#FF2A55'));
-      ctx.fillRect(bx - mw / 2, by + 11, mw * (this.isFearless(reg) ? 1 : fr), 2);
+      ctx.fillRect(-mw / 2, 11, mw * (this.isFearless(reg) ? 1 : fr), 2);
       ctx.globalAlpha = 1;
     }
-    if (reg.side === 'player' && reg.btMult > 1 || reg.lastStandUntil > this.t) { ctx.fillStyle = '#FF2A55'; ctx.fillRect(bx + 14, by - 9, 3, 3); }
+    if (reg.side === 'player' && reg.btMult > 1 || reg.lastStandUntil > this.t) { ctx.fillStyle = '#FF2A55'; ctx.fillRect(14, -9, 3, 3); }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
   };
 
   P.updateFx = function (dt) {
@@ -1088,7 +1143,7 @@
   P.resume = function () { this.paused = false; this.lastFrame = 0; if (!this.raf && !this.destroyed) this.raf = root.requestAnimationFrame(this._loop); };
   P.setSpeed = function (s) { this.speed = s === 2 || s === 4 ? s : 1; };
   P.stop = function () { this.running = false; if (this.raf) root.cancelAnimationFrame(this.raf); this.raf = 0; };
-  P.destroy = function () { this.stop(); this.destroyed = true; this.units = []; this.regs = []; this.projectiles = []; this.particles = []; this.bgCache = null; };
+  P.destroy = function () { this.stop(); this.destroyed = true; if (this._ro) { try { this._ro.disconnect(); } catch (e) {} this._ro = null; } this.units = []; this.regs = []; this.projectiles = []; this.particles = []; this.bgCache = null; };
   /* Headless fast-forward (tests / auto-resolve). Returns result. */
   P.simulate = function (maxSeconds) {
     var lim = (maxSeconds || MAX_TIME + 5) / STEP; this.running = true;

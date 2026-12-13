@@ -178,3 +178,49 @@ All 5 are readable on a phone. Text is legible, buttons are at least 42 px tall 
 | M5 | Cosmetic | `tools/template.html:125/177` (`.toast`) | Purchase and merge toasts sit over the WAR CAMP heading, or over crate cards in landscape, for 1.6 s. | Optional: move toasts below the top bar edge or shorten their duration. |
 
 **SHIP IT.** M1 is the most worthwhile follow-up, but it does not block v1.0.1.
+
+## v1.0.2 Full-Screen Phone QA Addendum
+
+**VERDICT: SHIP IT** ✅
+
+No blocking issues. The full-screen phone battle works, and the M1 and M2 fixes are verified. Across all three viewports there were **0 console errors, 0 page errors, 0 uncaught exceptions, 0 external network requests, and 0 horizontal overflow**. The only log warnings were Chrome's `Canvas2D: Multiple readback operations ... willReadFrequently` notice, which my own `getImageData` edge sampling triggered. The game did not produce it.
+
+- **Build under test:** `/workspace/topia/index.html` (252,917 bytes, mtime 2026-12-14 02:34 AEST, md5 `621cf195…`). I modified no game files.
+- **Harness:** `google-chrome --headless=new` driven over CDP with Node 24's built-in `WebSocket`. Mobile viewports used `Emulation.setDeviceMetricsOverride` (DPR 2, `mobile: true`) plus `Emulation.setTouchEmulationEnabled`, and input was real `Input.dispatchTouchEvent` taps. Desktop used DPR 1 and mouse clicks. The harness listened to `Runtime.exceptionThrown`, `Runtime.consoleAPICalled`, `Log.entryAdded`, `Network.loadingFailed` and `Network.requestWillBeSent`.
+- **Test aid (disclosed):** To check Cursed Mire (Wave 3), Narrow Bridge (Wave 4) and High Ground (Wave 6) in portrait, I started a fresh run, set `NL.UI.state.run.wave` through the page's debug state, and tapped BEGIN BATTLE.
+
+### 390×844 portrait (DPR 2, touch)
+
+| Check | Result | Observed |
+|---|---|---|
+| Standalone web-app meta | ✅ | `apple-mobile-web-app-capable=yes`, `mobile-web-app-capable=yes`, `viewport-fit=cover`, `apple-mobile-web-app-status-bar-style=black-translucent`, `theme-color`. |
+| Full-screen battle canvas | ✅ | The canvas rect is x 0, y 0, **390×844**, which is 100% of the viewport. The backing store is 780×1688 (DPR 2). `body.in-battle` is set, and the top bar is `display:none`. The view is rotated 90° (`rot: true`). The four corner pixels and the edge midpoints are terrain colours, not a void. |
+| Sprites and HUD | ✅ | Sprites are upright, crisp and proportional. The floating HUD is two slim rows at the top: wave and terrain, the live count, then 1x/2x/4x, PAUSE, AUTO OFF, ⛶ FULL and ✕, ending at y 81. The banner strip sits at the bottom (y 808–844). Neither covers the fight. Pause gives `paused=true` and the label RESUME. 4x sets speed 4. |
+| `⛶ FULL` toggle | ✅ | Tapping it enters fullscreen: `document.fullscreenElement` is set and the label changes to `⛶ EXIT`. Tapping again exits and the label returns to `⛶ FULL`. The canvas stays 390×844 throughout, with no errors or toasts. |
+| Mid-battle capture | ✅ | `docs/screenshots/mobile-03-battle.png` (780×1688) was taken at sim t 4.5 s with 18 projectiles and 89 particles. It shows the clash, arrow arcs, pixel bursts and morale bars. I inspected it visually: full bleed, upright sprites, readable HUD. |
+| Terrains in portrait battle | ✅ | Cursed Mire (purple mire pool), Narrow Bridge (the bridge runs vertically with side rails) and High Ground Ridge (ridges at the top and bottom) all render cleanly rotated, with the canvas at 390×844 and upright sprites. Open Plains is covered by Wave 1. |
+| MVP Recap → Shop | ✅ | Wave 1 was a VICTORY (13.9 s, 62 slain). The recap shows the Damage/Kills bars and the War Chest (+$8). |
+| **M1 scroll reset** | ✅ | In the shop, `#screen.scrollTop` was set to **836** (max). After tapping the pinned **DEPLOY WAVE 2 ▶**, Deploy opened with `#screen.scrollTop === 0`, inner `.scr` 0, document 0 and body 0. The terrain badge is visible at y 93. |
+| Horizontal overflow | ✅ | `scrollWidth <= clientWidth` on Title, Deploy, Battle, MVP, Shop, Deploy W2 and the terrain battles. |
+
+### 844×390 landscape (DPR 2, touch)
+
+| Check | Result | Observed |
+|---|---|---|
+| **M2 landscape title** | ✅ | The MUSTER bar is now `position: relative` and sits below the card area: the bar spans y 333–390 and `.title-scroll` spans y 53–333. The cards scroll inside `.title-scroll` (scrollHeight 758 / clientHeight 280), so the bar never covers them. Cards below the fold are clipped at the scroll boundary, not hidden under the bar. Scrolling to the bottom brings The Iron Guard and The Blood Court fully into view (y 28–297), clear of the bar at y 333. |
+| Landscape battle | ✅ | The canvas is **844×390**, 100% of the viewport, with backing store 1688×780 and `rot: false`. The HUD is one slim row at the top (ends at y 52), and the banner strip is at the bottom. Clash captured with 127 particles and a ROUTED label. |
+| Errors and overflow | ✅ | 0 errors. No overflow on Title, Deploy or Battle. |
+
+### 1280×800 desktop regression (DPR 1)
+
+Title → Deploy → Battle → MVP → Shop → Deploy W2 all passed with 0 errors and 0 overflow. The desktop layout is intact: the top bar is visible, the Inspector is a static side panel, and the battle canvas is the normal framed 1250×657 at (15, 102) with `rot: false`. The desktop scroll reset also works (`scrollTop` 0 after DEPLOY).
+
+### Non-blocking polish (v1.0.2)
+
+| ID | Sev | Where | Note |
+|---|---|---|---|
+| P-FS | Info | Top bar + battle HUD | The battle DOM has two `[data-act=fs]` buttons: the top bar's, which is hidden during phone battles, and the visible HUD button. The toggle works. Test scripts should target the visible `.scr.bat [data-act=fs]`. |
+| P-QUIT | Cosmetic | Portrait battle HUD | The ✕ quit button is 26.5×36 px, narrower than the other 36 px-tall controls. It still works. |
+| M3 | Resolved | — | The full-screen rotated battlefield replaces the small 206 px portrait strip. |
+
+**SHIP IT.**

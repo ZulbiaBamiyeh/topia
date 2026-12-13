@@ -146,6 +146,33 @@
   }
   function allSlots() { var o = []; for (var c = 0; c < 3; c++) for (var r = 0; r < 4; r++) o.push([c, r]); return o; }
 
+  /* ---------------- fullscreen & scroll helpers ---------------- */
+  function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function fsSupported() {
+    var de = document.documentElement;
+    return !!(de && (de.requestFullscreen || de.webkitRequestFullscreen) && (document.fullscreenEnabled !== false || document.webkitFullscreenEnabled));
+  }
+  function fsBtn(extra) { var on = !!fsEl(); return '<button class="btn sm fs-btn' + (on ? ' on' : '') + (extra ? ' ' + extra : '') + '" data-act="fs" aria-label="Toggle fullscreen">' + (on ? '⛶ EXIT' : '⛶ FULL') + '</button>'; }
+  function toggleFullscreen() {
+    try {
+      var de = document.documentElement, p = null;
+      if (fsEl()) { if (document.exitFullscreen) p = document.exitFullscreen(); else if (document.webkitExitFullscreen) document.webkitExitFullscreen(); }
+      else if (de.requestFullscreen) p = de.requestFullscreen({ navigationUI: 'hide' });
+      else if (de.webkitRequestFullscreen) de.webkitRequestFullscreen();
+      if (p && p.catch) p.catch(function () { toast('Fullscreen unavailable here'); });
+    } catch (e) { toast('Fullscreen unavailable here'); }
+  }
+  function syncFs() {
+    var on = !!fsEl();
+    document.querySelectorAll('[data-act=fs]').forEach(function (b) { b.classList.toggle('on', on); b.textContent = on ? '⛶ EXIT' : '⛶ FULL'; });
+    if (battle) setTimeout(function () { if (battle) battle.resize(true); }, 60);
+  }
+  function resetScroll() {
+    try { root.scrollTo(0, 0); } catch (e) {}
+    try { if (document.scrollingElement) document.scrollingElement.scrollTop = 0; document.body.scrollTop = 0; } catch (e) {}
+    if ($s) { $s.scrollTop = 0; $s.querySelectorAll('.scr, .title-scroll').forEach(function (el) { el.scrollTop = 0; }); }
+  }
+
   /* ---------------- top bar ---------------- */
   function renderTop() {
     var h = '<div class="logo">NEON <b>LEGIONS</b></div>', inRun = run && screen !== 'title';
@@ -160,15 +187,17 @@
     }
     h += '<div class="spacer"></div><div class="tb-acts"><div class="stat d-only"><em>WAR TOKENS</em>' + meta.warTokens + '</div>';
     h += '<button class="btn sm' + (meta.muted ? '' : ' on') + '" data-act="mute" aria-label="Toggle sound">' + (meta.muted ? lab('MUTED', '♪ OFF') : lab('SOUND ON', '♪ ON')) + '</button>';
+    if (fsSupported()) h += fsBtn('');
     if (inRun) h += '<button class="btn sm" data-act="abandon" aria-label="Quit run">' + lab('QUIT RUN', '✕ QUIT') + '</button>';
     h += '</div>';
     $top.innerHTML = h;
+    try { document.body.classList.toggle('in-battle', screen === 'battle'); } catch (e) {}
   }
 
   /* ---------------- title ---------------- */
-  function goTitle() { stopBattle(); screen = 'title'; run = null; renderTop(); renderTitle(); }
+  function goTitle() { stopBattle(); screen = 'title'; run = null; renderTop(); renderTitle(); resetScroll(); }
   function renderTitle() {
-    var h = '<div class="scr title-wrap"><div class="big-logo">NEON <b>LEGIONS</b></div><div class="sub">ROGUELIKE TACTICAL AUTO-BATTLER · 15 WAVES · ENDLESS</div>';
+    var h = '<div class="scr title-wrap"><div class="title-scroll"><div class="big-logo">NEON <b>LEGIONS</b></div><div class="sub">ROGUELIKE TACTICAL AUTO-BATTLER · 15 WAVES · ENDLESS</div>';
     h += '<div class="meta-row"><div class="stat"><em>WAR TOKENS</em>' + meta.warTokens + '</div><div class="stat"><em>BEST WAVE</em>' + meta.highestWave + '</div><div class="stat"><em>HIGHEST ENDLESS</em>' + (meta.highestEndless || '—') + '</div><div class="stat"><em>MYTHICS</em>' + meta.discoveredMythics.length + '/' + PACK.units.filter(function (u) { return u.rarity === 'mythic'; }).length + '</div><div class="stat"><em>BANNERS</em>' + meta.discoveredBanners.length + '/' + PACK.banners.length + '</div><div class="stat"><em>RUNS WON</em>' + meta.runsWon + '</div></div>';
     h += '<div class="wb-grid">';
     PACK.warbands.forEach(function (w) {
@@ -180,15 +209,15 @@
       if (!un) h += '<div class="lock">🔒 ' + esc(w.unlockText || '') + '</div>' + (cost ? '<button class="btn sm gold" data-act="unlock" data-id="' + w.id + '"' + (meta.warTokens >= cost ? '' : ' disabled') + '>UNLOCK · ' + cost + ' TOKENS</button>' : '');
       h += '</div>';
     });
-    h += '</div><div class="cta-bar"><button class="btn pri" style="font-size:16px;padding:12px 40px" data-act="start"' + (isUnlocked(WB[selWarband]) ? '' : ' disabled') + '>▶ MUSTER WARBAND</button></div>';
-    h += '<div class="disc">Deploy · Auto-Battle · MVP Recap · War Camp. Beat Wave 15 to unlock Endless Mode. Act bosses &amp; run wins earn War Tokens.</div></div>';
+    h += '</div><div class="disc">Deploy · Auto-Battle · MVP Recap · War Camp. Beat Wave 15 to unlock Endless Mode. Act bosses &amp; run wins earn War Tokens.</div></div>';
+    h += '<div class="cta-bar"><button class="btn pri" style="font-size:16px;padding:12px 40px" data-act="start"' + (isUnlocked(WB[selWarband]) ? '' : ' disabled') + '>▶ MUSTER WARBAND</button></div></div>';
     $s.innerHTML = h;
   }
 
   /* ---------------- deploy ---------------- */
   function goDeploy() {
     stopBattle(); screen = 'deploy'; sel = null; if (!inspectId && run.army[0]) inspectId = run.army[0].unitId;
-    renderTop(); renderDeploy();
+    renderTop(); renderDeploy(); resetScroll();
     var w = waveDef(run.wave);
     if (run.autoAdvance && !w.isBoss) { clearTimeout(autoTimer); autoTimer = setTimeout(function () { if (screen === 'deploy' && run && run.autoAdvance) startBattle(); }, 900); }
   }
@@ -263,13 +292,13 @@
     run.goldAtStart = run.gold; run.liveGold = 0;
     var h = '<div class="scr bat"><div class="bbar"><div class="stat bb-info"><em>WAVE ' + run.wave + '</em>' + esc((T[w.terrainId] || {}).name || w.terrainId) + (w.isBoss ? ' · <span style="color:var(--red)">' + esc(w.bossName || 'BOSS') + '</span>' : '') + '</div>' +
       '<div class="bb-ctl"><div class="seg"><button class="btn sm" data-act="speed" data-v="1">1x</button><button class="btn sm" data-act="speed" data-v="2">2x</button><button class="btn sm" data-act="speed" data-v="4">4x</button></div>' +
-      '<button class="btn sm" data-act="pause" id="pauseBtn">PAUSE</button><button class="btn sm' + (run.autoAdvance ? ' on' : '') + '" data-act="auto" id="autoBtn">AUTO-ADVANCE ' + (run.autoAdvance ? 'ON' : 'OFF') + '</button>' +
+      '<button class="btn sm" data-act="pause" id="pauseBtn">PAUSE</button><button class="btn sm' + (run.autoAdvance ? ' on' : '') + '" data-act="auto" id="autoBtn">' + autoLabel() + '</button>' + (fsSupported() ? fsBtn('m-inl') : '') + '<button class="btn sm m-inl" data-act="abandon" aria-label="Quit run">✕</button>' +
       '<button class="btn sm d-only' + (meta.muted ? '' : ' on') + '" data-act="mute">' + (meta.muted ? 'MUTED' : 'SOUND') + '</button></div>' +
       '<div class="spacer"></div><div class="counter" id="counter"></div>' + (has('war_profiteer') ? '<div class="stat gold ticker" id="ticker">PROFITEER +$0</div>' : '') + '</div>' +
       '<div class="canvas-wrap" id="cwrap"><canvas id="bcv"></canvas></div><div class="bstrip" id="bstrip">';
     run.banners.forEach(function (id) { h += '<span class="bchip" id="bc_' + id + '" title="' + esc(B[id].desc) + '">⚑ ' + esc(B[id].name) + '</span>'; });
     if (!run.banners.length) h += '<span class="chip" style="color:var(--dim)">No War Banners equipped</span>';
-    h += '</div><div class="rot-hint">↻ Rotate your phone for a bigger battlefield</div></div>';
+    h += '</div></div>';
     $s.innerHTML = h;
     markSpeed();
     var frameN = 0;
@@ -285,6 +314,7 @@
     });
     battle.start();
   }
+  function autoLabel() { return lab('AUTO-ADVANCE ', 'AUTO ') + (run && run.autoAdvance ? 'ON' : 'OFF'); }
   function markSpeed() { document.querySelectorAll('[data-act=speed]').forEach(function (b) { b.classList.toggle('on', +b.getAttribute('data-v') === speed); }); }
   function onBattleEnd(res) {
     if (!run || screen !== 'battle') return;
@@ -337,7 +367,7 @@
       h += '<div class="rc-acts" style="align-items:center"><div style="color:var(--red)">Your warband has fallen at Wave ' + run.wave + '.</div><div class="spacer"></div><button class="btn mag" data-act="gameover">END RUN</button></div>';
     }
     h += '</div></div>';
-    $s.innerHTML = h;
+    $s.innerHTML = h; resetScroll();
     requestAnimationFrame(function () { document.querySelectorAll('.barfill').forEach(function (b) { b.style.width = b.getAttribute('data-w') + '%'; }); });
     if (res.victory && run.autoAdvance && !(run.wave === 15 && !run.endless)) scheduleAuto();
   }
@@ -353,7 +383,7 @@
   function goShop() {
     clearTimeout(autoTimer); stopBattle(); run.wave++; screen = 'shop';
     run.rerollCost = get(ECON, 'reroll.baseCost', 2); run.freeRerolls = has('cursed_ledger') ? get(B, 'cursed_ledger.params.freeRerolls', 1) : 0;
-    rollShop(true); renderTop(); renderShop();
+    rollShop(true); renderTop(); renderShop(); resetScroll();
   }
   function rollShop(fresh) {
     var old = run.shop || { regs: [], banners: [] };
@@ -492,7 +522,8 @@
       case 'fight': clearTimeout(autoTimer); startBattle(); break;
       case 'speed': speed = +el.getAttribute('data-v'); if (battle) battle.setSpeed(speed); markSpeed(); break;
       case 'pause': if (battle) { if (battle.paused) { battle.resume(); el.textContent = 'PAUSE'; } else { battle.pause(); el.textContent = 'RESUME'; } } break;
-      case 'auto': run.autoAdvance = !run.autoAdvance; el.classList.toggle('on', run.autoAdvance); el.textContent = 'AUTO-ADVANCE ' + (run.autoAdvance ? 'ON' : 'OFF'); if (screen === 'recap') { if (run.autoAdvance && run.lastIncome) scheduleAuto(); else { clearTimeout(autoTimer); var n = document.getElementById('autoNote'); if (n) n.textContent = ''; } } break;
+      case 'fs': toggleFullscreen(); break;
+      case 'auto': run.autoAdvance = !run.autoAdvance; el.classList.toggle('on', run.autoAdvance); if (screen === 'battle') el.innerHTML = autoLabel(); else el.textContent = 'AUTO-ADVANCE ' + (run.autoAdvance ? 'ON' : 'OFF'); if (screen === 'recap') { if (run.autoAdvance && run.lastIncome) scheduleAuto(); else { clearTimeout(autoTimer); var n = document.getElementById('autoNote'); if (n) n.textContent = ''; } } break;
       case 'toshop': goShop(); break;
       case 'runwin': runWin(); break;
       case 'gameover': gameOver(); break;
@@ -537,7 +568,9 @@
     document.addEventListener('click', onClick);
     $modal.addEventListener('click', function (e) { if (e.target === $modal && !$modal.querySelector('[data-act=retire]')) closeModal(); });
     bindDrag();
-    root.addEventListener('resize', function () { if (battle) battle.resize(); });
+    root.addEventListener('resize', function () { if (battle) battle.resize(true); });
+    root.addEventListener('orientationchange', function () { setTimeout(function () { if (battle) battle.resize(true); resetScroll(); }, 120); });
+    document.addEventListener('fullscreenchange', syncFs); document.addEventListener('webkitfullscreenchange', syncFs);
     goTitle();
   }
 
